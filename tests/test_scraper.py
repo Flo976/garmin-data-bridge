@@ -193,6 +193,53 @@ def test_navigate_timeout_marks_failed_no_recovery():
     assert returned_page is page
 
 
+def test_navigate_timeout_still_waits_for_networkidle():
+    """After a non-crash navigation timeout, wait_for_load_state('networkidle')
+    should still be called so in-flight API responses are captured."""
+    page = _make_page(goto_raises=Exception("Timeout 30000ms exceeded"))
+    page.evaluate.return_value = 1  # page healthy, not crashed
+
+    result = SyncResult()
+
+    _navigate(page, "https://example.com", result, "training status (2026-03-29)", idle_timeout_ms=3_000)
+
+    page.wait_for_load_state.assert_called_once_with("networkidle", timeout=3_000)
+
+
+def test_navigate_timeout_networkidle_error_is_suppressed():
+    """If wait_for_load_state raises after a navigation timeout, the error is
+    silently swallowed — it must not propagate."""
+    page = _make_page(goto_raises=Exception("Timeout 30000ms exceeded"))
+    page.evaluate.return_value = 1
+    page.wait_for_load_state.side_effect = Exception("networkidle failed")
+
+    result = SyncResult()
+
+    # Must not raise
+    _navigate(page, "https://example.com", result, "sleep (2026-03-29)")
+
+    assert "sleep (2026-03-29)" in result.pages_failed
+
+
+def test_navigate_crash_during_goto_skips_networkidle():
+    """After a crash-during-goto and recovery, wait_for_load_state must NOT be
+    called on the new page by _navigate (the new page hasn't navigated yet)."""
+    page = MagicMock()
+    page.evaluate.side_effect = [1, Exception("page crashed")]
+    page.goto.side_effect = Exception("Page.goto: Page crashed")
+
+    new_page = _make_page()
+    context = _make_context()
+    context.new_page.return_value = new_page
+
+    result = SyncResult()
+
+    with patch("src.scraper.time.sleep"):
+        _navigate(page, "https://example.com", result, "body composition", context)
+
+    new_page.wait_for_load_state.assert_not_called()
+
+
 # ---------------------------------------------------------------------------
 # _navigate: successful navigation
 # ---------------------------------------------------------------------------

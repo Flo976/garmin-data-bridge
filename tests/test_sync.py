@@ -315,6 +315,68 @@ def test_sync_one_day_skips_gracefully_for_activities_and_records_only():
     assert ok is True
 
 
+def test_sync_one_day_upload_ok_when_pages_incomplete_but_data_uploaded():
+    """When some pages fail (is_complete=False) but daily summary uploads
+    successfully, upload_ok must be True so state is saved (issue #3 scenario:
+    navigation timeouts with API responses captured via handler)."""
+    mock_page, mock_uploader, mock_result = _make_sync_one_day_mocks()
+    mock_result.is_complete = False
+    mock_result.pages_failed = {"sleep (2026-03-29)", "training status (2026-03-29)"}
+    mock_result.pages_loaded = {"daily"}
+
+    with (
+        patch("src.sync.sync_day", return_value=(mock_result, mock_page)),
+        patch("src.sync.parse_daily_summary", return_value={"steps": 5000, "date": "2026-03-29"}),
+        patch("src.sync.has_data", return_value=True),
+        patch("src.sync.parse_activities_list", return_value=[]),
+        patch("src.sync.parse_body_comp", return_value=None),
+        patch("src.sync.parse_bb_events", return_value=None),
+        patch("src.sync.parse_records", return_value=[]),
+    ):
+        ok, _ = _sync_one_day(
+            page=mock_page,
+            date_str="2026-03-29",
+            uploader=mock_uploader,
+            dry_run=False,
+            is_today=True,
+            pages=None,
+        )
+
+    mock_uploader.upload_daily_summary.assert_called_once()
+    assert ok is True
+
+
+def test_sync_one_day_upload_fails_when_no_uploads_and_pages_incomplete():
+    """When all pages fail (is_complete=False) and no data is captured at all
+    (nothing uploaded), upload_ok must be False so the sync is retried."""
+    mock_page, mock_uploader, mock_result = _make_sync_one_day_mocks()
+    mock_result.is_complete = False
+    all_pages = {"daily", "sleep", "training-status", "body-composition", "activities", "personal-records"}
+    mock_result.pages_failed = all_pages
+    mock_result.pages_loaded = set()
+
+    with (
+        patch("src.sync.sync_day", return_value=(mock_result, mock_page)),
+        patch("src.sync.parse_daily_summary", return_value={"date": "2026-03-29"}),
+        patch("src.sync.has_data", return_value=False),
+        patch("src.sync.parse_activities_list", return_value=[]),
+        patch("src.sync.parse_body_comp", return_value=None),
+        patch("src.sync.parse_bb_events", return_value=None),
+        patch("src.sync.parse_records", return_value=[]),
+    ):
+        ok, _ = _sync_one_day(
+            page=mock_page,
+            date_str="2026-03-29",
+            uploader=mock_uploader,
+            dry_run=False,
+            is_today=True,
+            pages=None,
+        )
+
+    mock_uploader.upload_daily_summary.assert_not_called()
+    assert ok is False
+
+
 def test_sync_one_day_does_not_skip_when_non_today_only_page_in_set():
     """If at least one non-today-only page is requested, sync should proceed normally."""
     mock_page, mock_uploader, mock_result = _make_sync_one_day_mocks()
