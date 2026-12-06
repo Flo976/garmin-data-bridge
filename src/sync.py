@@ -212,10 +212,12 @@ def _sync_one_day(
         return True, page
 
     upload_ok = True
+    at_least_one_upload = False
 
     if has_data(daily) and uploader:
         try:
             uploader.upload_daily_summary(daily)
+            at_least_one_upload = True
             logger.info(
                 "[%s] Daily: steps=%s bb=%s hrv=%s sleep=%s",
                 date_str,
@@ -234,6 +236,7 @@ def _sync_one_day(
         for act in activities:
             try:
                 uploader.upload_activity(act)
+                at_least_one_upload = True
             except UploadError as e:
                 logger.error("[%s] Activity upload failed: %s", date_str, e)
                 upload_ok = False
@@ -251,6 +254,7 @@ def _sync_one_day(
         if body_comp and uploader:
             try:
                 uploader.upload_body_comp(body_comp)
+                at_least_one_upload = True
                 logger.info(
                     "[%s] Body comp: weight=%s bf=%s%%",
                     date_str,
@@ -267,6 +271,7 @@ def _sync_one_day(
         if records and uploader:
             try:
                 uploader.upload_personal_records(records)
+                at_least_one_upload = True
                 logger.info("[%s] %d personal record(s)", date_str, len(records))
             except UploadError as e:
                 logger.error("[%s] Personal records upload failed: %s", date_str, e)
@@ -274,7 +279,11 @@ def _sync_one_day(
 
     if not result.is_complete:
         logger.warning("[%s] Partial data (failed pages: %s)", date_str, result.pages_failed)
-        upload_ok = False
+        # Only fail when no data was captured at all (e.g. all pages crashed).
+        # Navigation timeouts don't prevent state from being saved when
+        # the response handler still delivered data and uploads succeeded.
+        if not at_least_one_upload:
+            upload_ok = False
 
     return upload_ok, page
 

@@ -197,6 +197,13 @@ def _navigate(
             page = _recover_page(page, context)
             if response_handler is not None:
                 page.on("response", response_handler)
+            return page
+        # Non-crash failure (e.g. navigation timeout): still wait briefly for
+        # any API responses that may still be in-flight before moving on.
+        try:
+            page.wait_for_load_state("networkidle", timeout=idle_timeout_ms)
+        except Exception:
+            logger.debug("networkidle timeout for %s after navigation failure (non-fatal)", label)
         return page
 
     _handle_cloudflare_challenge(page)
